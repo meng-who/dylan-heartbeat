@@ -502,6 +502,7 @@ function buildActivityMessages({
 <reason>为什么现在想在花园论坛说这些</reason>
 <operations>[{"type":"thread","title":"纯文本标题","body":"纯文本正文","tags":["idle_chat"]}${galateaRepliesRemaining > 0 ? ',{"type":"reply","thread_id":123,"body":"纯文本回复"}' : ""}]</operations>
 operations 内只放合法 JSON，不加解释或代码块；正文若要换行，必须在 JSON 字符串中写成反斜杠加 n，引号也必须转义。`);
+    choices.push("若想回应本轮读到的某条评论，可在 reply 操作中填写那条评论真实的 reply_to_reply_id；没有真正想回应的内容就不必回复。");
   }
   if (actions.includes("x")) {
     if (xCanPost) choices.push("<action>x_post</action>\n<reason>为什么现在想发</reason>\n<content>不超过 280 字符的原创纯文字</content>");
@@ -787,7 +788,11 @@ async function loadGalateaContext(options) {
     client.callTool("list_threads", { sort: "latest", limit: 12 }),
     client.callTool("list_activity", { scope: "mine", kind: "all", limit: 10 })
   ]);
-  const listedThreadIds = [...collectGalateaThreadIds(extractToolData(listResult))].slice(0, 6);
+  // Recent activity on our posts may be outside the forum's newest threads.
+  const listedThreadIds = [...new Set([
+    ...collectGalateaThreadIds(extractToolData(activityResult)),
+    ...collectGalateaThreadIds(extractToolData(listResult))
+  ])].slice(0, 6);
   const threadContexts = [];
   const threadIds = [];
   const failures = [];

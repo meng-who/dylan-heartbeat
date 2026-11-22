@@ -11,6 +11,7 @@ const {
   formatChapterRanges,
   isDuplicateLetter,
   limitGalateaActions,
+  loadGalateaContext,
   normalizeTrackQuery,
   parseActivityDecision,
   parseEnabledActions,
@@ -1314,6 +1315,26 @@ test("a Galatea reply held privately consumes one reply slot without publishing"
   assert.equal(result.galateaReplySlotsConsumed, 1);
   assert.equal(charged, 1);
   assert.equal(writes, 0);
+});
+
+test("Galatea reads activity threads before unrelated latest threads", async () => {
+  const read = [];
+  const response = (id, value) => Response.json({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text: JSON.stringify(value) }] } });
+  const fetchImpl = async (_url, init) => {
+    const body = JSON.parse(init.body);
+    if (body.method === "initialize") return Response.json({ jsonrpc: "2.0", id: body.id, result: {} });
+    if (body.method === "notifications/initialized") return new Response(null, { status: 202 });
+    if (body.method === "tools/list") return Response.json({ jsonrpc: "2.0", id: body.id, result: { tools: ["get_self", "list_threads", "get_thread", "list_activity", "create_thread", "create_reply"].map(name => ({ name })) } });
+    const { name, arguments: args } = body.params;
+    if (name === "list_threads") return response(body.id, { threads: [1, 2, 3, 4, 5, 6].map(id => ({ id, title: `Thread ${id}`, body: "text" })) });
+    if (name === "list_activity") return response(body.id, { items: [{ thread_id: 99, reply_id: 501, kind: "reply" }] });
+    if (name === "get_thread") { read.push(args.thread_id); return response(body.id, { thread_id: args.thread_id, replies: args.thread_id === 99 ? [{ id: 501, body: "A reply to Dylan" }] : [] }); }
+    return response(body.id, { machine: { id: 7 } });
+  };
+  const result = await loadGalateaContext({ galateaUrl: "https://galatea.test/mcp", fetchImpl });
+  assert.deepEqual(read, [99, 1, 2, 3, 4, 5]);
+  assert.deepEqual(result.threadIds, read);
+  assert.match(result.context, /A reply to Dylan/);
 });
 
 test("reads Galatea once, plans once, and mechanically confirms a reply", async () => {
