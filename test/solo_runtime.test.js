@@ -1,7 +1,27 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
-const { buildSoloMessages, formatRecentHistory, parseSoloResult, runSoloCycle, sanitizeSoloNotification } = require("../solo_runtime");
+const { buildSoloMessages, formatRecentHistory, parseSoloResult, requestSoloModel, runSoloCycle, sanitizeSoloNotification } = require("../solo_runtime");
+
+test("Solo switches to backup for model_not_found and network failures", async () => {
+  for (const failure of ["404", "timeout"]) {
+    const models = [];
+    const result = await requestSoloModel({
+      apiUrl: "https://model.test", model: "primary", backupModel: "backup", messages: [],
+      fetchImpl: async (_url, init) => {
+        const { model } = JSON.parse(init.body);
+        models.push(model);
+        if (model === "primary") {
+          if (failure === "timeout") throw new DOMException("Timed out", "TimeoutError");
+          return Response.json({ error: { code: "model_not_found", message: "Model is not configured for any group available to this request" } }, { status: 404 });
+        }
+        return Response.json({ choices: [{ message: { content: "ok" } }] });
+      }
+    });
+    assert.equal(result, "ok");
+    assert.deepEqual(models, ["primary", "backup"]);
+  }
+});
 
 test("parses a bounded Solo decision and keeps the controller-selected mode", () => {
   const result = parseSoloResult(JSON.stringify({
